@@ -5,6 +5,7 @@ import { eq } from "drizzle-orm";
 
 import { fileBlobs } from "@/db/schema";
 import { db } from "@/lib/db";
+import { ApiError } from "@/lib/http";
 
 /**
  * Attachment storage.
@@ -49,11 +50,32 @@ function getS3() {
   return s3;
 }
 
-const SAFE_EXT = /\\.([a-z0-9]{1,10})$/i;
+const SAFE_EXT = /\.([a-z0-9]{1,10})$/i;
 
 export function newKey(fileName: string): string {
   const ext = SAFE_EXT.exec(fileName)?.[1]?.toLowerCase() ?? "bin";
   return `${Date.now()}-${randomUUID()}.${ext}`;
+}
+
+/**
+ * Raster-image allowlist (PRD: screenshot-driven workflow). SVG is
+ * deliberately excluded — SVG can embed scripts and would execute
+ * same-origin if ever served inline (stored-XSS vector).
+ */
+const ALLOWED_IMAGE_TYPES = new Set(["image/jpeg", "image/png", "image/webp", "image/gif"]);
+
+export function isAllowedImageType(contentType: string): boolean {
+  return ALLOWED_IMAGE_TYPES.has(contentType.toLowerCase());
+}
+
+export function assertUploadable(contentType: string): void {
+  if (!isAllowedImageType(contentType)) {
+    throw new ApiError(
+      400,
+      "Unsupported file type — please upload JPEG, PNG, WebP or GIF images.",
+      "bad_file_type",
+    );
+  }
 }
 
 export async function saveFile(input: {
@@ -61,6 +83,7 @@ export async function saveFile(input: {
   contentType: string;
   buffer: Buffer;
 }): Promise<StoredFile> {
+  assertUploadable(input.contentType);
   const key = newKey(input.fileName);
 
   if (r2Configured()) {

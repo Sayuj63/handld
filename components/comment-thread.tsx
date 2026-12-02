@@ -18,7 +18,7 @@ import { XIcon } from "@shopify/polaris-icons";
 import { ImageEditor } from "@/components/image-editor";
 import { api } from "@/lib/api-client";
 import { compressImageFiles } from "@/lib/compress-image";
-import type { AttachmentLite, CommentLite } from "@/lib/types";
+import type { AttachmentLite, CommentLite, RequestDetailResponse } from "@/lib/types";
 
 export function CommentThread({
   requestId,
@@ -30,6 +30,9 @@ export function CommentThread({
   initialAttachments: AttachmentLite[];
 }) {
   const [comments, setComments] = useState(initialComments);
+  // Live attachment list — updated right after posting so a just-submitted
+  // screenshot renders immediately instead of appearing only after reload.
+  const [attachments, setAttachments] = useState(initialAttachments);
   const [body, setBody] = useState("");
   const [files, setFiles] = useState<File[]>([]);
   const [editingIdx, setEditingIdx] = useState<number | null>(null);
@@ -57,6 +60,7 @@ export function CommentThread({
     setSending(true);
     try {
       let attachmentIds: string[] = [];
+      let uploaded: { id: string; url: string; fileName: string }[] = [];
       if (files.length) {
         const form = new FormData();
         const ready = await compressImageFiles(files);
@@ -65,6 +69,7 @@ export function CommentThread({
           `/api/change-requests/${requestId}/attachments`,
           { method: "POST", body: form },
         );
+        uploaded = up.attachments;
         attachmentIds = up.attachments.map((a) => a.id);
       }
 
@@ -79,9 +84,30 @@ export function CommentThread({
         body: JSON.stringify({ body: body.trim(), attachmentIds }),
       });
 
+      // Optimistic: bind the uploads to the posted comment immediately.
       setComments((prev) => [...prev, res]);
+      setAttachments((prev) => [
+        ...prev,
+        ...uploaded.map((a) => ({
+          id: a.id,
+          url: a.url,
+          fileName: a.fileName,
+          fileType: null,
+          fileSize: null,
+          commentId: res.id,
+          createdAt: new Date().toISOString(),
+        })),
+      ]);
       setBody("");
       setFiles([]);
+      // Reconcile with server truth shortly after (picks up any concurrent
+      // comments and guarantees consistency).
+      void api<RequestDetailResponse>(`/api/change-requests/${requestId}`)
+        .then((d) => {
+          setComments(d.comments);
+          setAttachments(d.attachments);
+        })
+        .catch(() => {});
     } catch (e) {
       setError(e instanceof Error ? e.message : "Couldn't post comment");
     } finally {
@@ -175,7 +201,7 @@ export function CommentThread({
                     {c.body}
                   </Text>
                 </Box>
-                {initialAttachments.filter((a) => a.commentId === c.id).map((a) => (
+                {attachments.filter((a) => a.commentId === c.id).map((a) => (
                   <Box key={a.id}>
                     <a href={a.url} target="_blank" rel="noreferrer" style={{ textDecoration: "none" }}>
                       <Text as="span" variant="bodySm" tone="subdued">

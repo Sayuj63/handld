@@ -1,6 +1,8 @@
 import { Ratelimit } from "@upstash/ratelimit";
 import { Redis } from "@upstash/redis";
 
+import { tooMany } from "@/lib/http";
+
 /**
  * Rate limiting with a sliding window (§8.2).
  * Uses Upstash Ratelimit when configured, otherwise a process-local
@@ -79,5 +81,8 @@ export const inviteLimiter = createLimiter(3, 60 * 60);
 
 export async function checkLimit(limiter: Limiter, key: string) {
   const res = await limiter.limit(key);
+  // Enforce §8.2 — a spent limit must actually reject (previously the result
+  // was observed but never acted on, so nothing ever returned 429).
+  if (!res.success) throw tooMany();
   return res;
 }

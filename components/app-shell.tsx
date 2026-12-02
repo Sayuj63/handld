@@ -33,6 +33,9 @@ export function AppShell({
   const [unread, setUnread] = useState(0);
   const [userMenuOpen, setUserMenuOpen] = useState(false);
   const [bellOpen, setBellOpen] = useState(false);
+  // Polaris v13 mobile nav is fully controlled: the TopBar burger flips this,
+  // Frame hosts the drawer (MASTER-AUDIT P0-1 — nav was unreachable on phones).
+  const [mobileNavOpen, setMobileNavOpen] = useState(false);
 
   const loadUnread = useCallback(async () => {
     try {
@@ -48,6 +51,11 @@ export function AppShell({
     const t = setInterval(loadUnread, 60_000);
     return () => clearInterval(t);
   }, [loadUnread]);
+
+  // Close the mobile drawer whenever the route changes.
+  useEffect(() => {
+    setMobileNavOpen(false);
+  }, [pathname]);
 
   const doSignOut = async () => {
     await signOut();
@@ -171,7 +179,9 @@ export function AppShell({
 
   const topBar = (
     <TopBar
-      showNavigationToggle={false}
+      // Presence of the mobile hamburger (small viewports only).
+      showNavigationToggle
+      onNavigationToggle={() => setMobileNavOpen((v) => !v)}
       userMenu={userMenuMarkup}
       secondaryMenu={bellMarkup}
     />
@@ -189,6 +199,8 @@ export function AppShell({
     <Frame
       topBar={topBar}
       logo={logo}
+      showMobileNavigation={mobileNavOpen}
+      onNavigationDismiss={() => setMobileNavOpen(false)}
       navigation={
         <Navigation location="/">
           <Navigation.Section items={navigationItems} />

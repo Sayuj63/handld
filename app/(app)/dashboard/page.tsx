@@ -15,6 +15,7 @@ import {
 } from "@shopify/polaris";
 import { useRouter } from "next/navigation";
 
+import { NoOrgState } from "@/components/no-org-state";
 import { RequestList } from "@/components/request-list";
 import { api } from "@/lib/api-client";
 import { REQUEST_STATUSES, STATUS_LABELS } from "@/lib/constants";
@@ -28,6 +29,7 @@ export default function DashboardPage() {
   const [total, setTotal] = useState(0);
   const [status, setStatus] = useState("");
   const [loading, setLoading] = useState(true);
+  const [orgsLoading, setOrgsLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
 
   const loadOrgs = useCallback(async () => {
@@ -37,6 +39,8 @@ export default function DashboardPage() {
       if (res.orgs[0]) setOrgId(res.orgs[0].orgId);
     } catch (e) {
       setError(e instanceof Error ? e.message : "Failed to load");
+    } finally {
+      setOrgsLoading(false);
     }
   }, []);
 
@@ -71,7 +75,12 @@ export default function DashboardPage() {
     return { open, total };
   }, [requests, total]);
 
-  if (error && !orgs.length) {
+  if (!orgsLoading && orgs.length === 0) {
+    // Org-less users previously hung here on an eternal spinner.
+    return <NoOrgState />;
+  }
+
+  if (error && !orgs.length && !orgsLoading) {
     return (
       <Page>
         <Banner tone="critical">{error}</Banner>
@@ -91,6 +100,12 @@ export default function DashboardPage() {
       }
     >
       <BlockStack gap="400">
+        {/* Requests failed but orgs loaded — previously swallowed silently. */}
+        {error && orgs.length > 0 && (
+          <Banner tone="critical" title="Couldn't load requests">
+            {error}
+          </Banner>
+        )}
         {orgs.length > 1 && (
           <Card padding="300">
             <div style={{ maxWidth: 320 }}>

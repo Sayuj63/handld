@@ -5,6 +5,7 @@ import { admin, organization } from "better-auth/plugins";
 import { createAccessControl } from "better-auth/plugins/access";
 
 import { db } from "@/lib/db";
+import { passwordResetEmail, sendEmail } from "@/lib/email";
 
 /* Permission vocabulary + per-org roles (PRD §4 RBAC matrix). */
 const ac = createAccessControl({
@@ -73,9 +74,17 @@ export const auth = betterAuth({
     enabled: true,
     minPasswordLength: 8,
     maxPasswordLength: 128,
-    // Account-level emails (invite, password reset) are sent by our own
-    // notification engine, so Better Auth's built-in email sending is off.
-    sendResetPassword: async () => {},
+    // Account-level emails (invite, password reset) bypass per-user
+    // notification preferences and go straight through Resend.
+    sendResetPassword: async ({ user, url, token }) => {
+      const mail = passwordResetEmail({ resetUrl: url });
+      await sendEmail({
+        to: user.email,
+        subject: mail.subject,
+        html: mail.html,
+        idempotencyKey: `pw-reset:${token}`,
+      });
+    },
   },
 
   user: {
